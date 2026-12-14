@@ -21,6 +21,7 @@ ratings, learn from them. For a few astronomers on Mac, Windows and Linux, not n
 | M8 | Daily use | 2–3 weeks of tier votes; compare with the reference numbers below; then decide the open questions |
 | U1 ◐ | Mac: key beeps | check the fix (0.3.0) on a Mac |
 | G1 ◐ | Mac: embeddings on the GPU (next release) | measure on a real Mac (CI has no GPU), with `zenith-papers embed` (papers/s; the log has the Core ML compile time) and `evaluate` in each Settings → device: papers/s, first-use compile time, evaluate vs int8. Then decide: `MLComputeUnits` CPUAndGPU or ALL (Neural Engine), padding to fixed shapes (`GPU_WIDTHS`, full batches) kept or not, batch size; if the GPU is not faster, back to int8 on the CPU. Reference: 15 papers/s per model on the CPU (i9-13900H) |
+| V1 ◐ | Version numbers | the scheme is in [For developers](docs/developers.md#version-numbers) (test versions 0.4.0b1, b2…, then 0.4.0). Left: with the first pre-release (0.4.0b1), check that 0.4.0 installs over it with the .deb (`apt install ./…deb`), the .msi and the Flatpak. Before 1.0, write down in the user guide what each number promises (see the open questions) |
 | S2 | Stats: judging the model | try other plots and metrics (pair accuracy, stars in the first N, NDCG over the viewed part, learning curve: train on earlier lists, test on the next) and keep the ones that say most about the ranking |
 
 ## Reference numbers
@@ -39,6 +40,10 @@ bge only (`--models bge`, float models, 733 rated papers): the learned model is 
 instead of 0.88, 0.773, 0.414).
 
 ## Open questions
+- What each part of the version number promises from 1.0 (proposal): major = an older Zenith can no longer read
+  your data or backups, or a command of the command line changes in a way that breaks scripts; minor = new
+  features, and database changes that newer versions convert by themselves; patch = fixes only. To decide: is
+  a new database format that the previous minor version refuses (as now) a major change?
 - SPECTER2 vs bge only: decide with ≥ 1 month of tier votes (`zenith-papers evaluate --models bge`), then keep
   only the better model. So far: level once trained, SPECTER2 clearly better at cold start; so perhaps SPECTER2
   for new users and an offer to switch it off after a few weeks.

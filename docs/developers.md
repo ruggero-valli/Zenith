@@ -80,6 +80,26 @@ The installers are built with [Briefcase](https://briefcase.readthedocs.io) (`[t
 - **No macOS runner free** (the Mac build waits, then is cancelled): Actions → macOS installer → Run workflow
   with the tag builds the `.dmg` again and adds it to the release.
 
+### Version numbers
+
+Zenith follows [Semantic Versioning](https://semver.org), with Python's spelling of pre-releases:
+
+- **Test versions** of the next release are pre-releases: `0.4.0b1`, `0.4.0b2`… (betas), possibly `0.4.0rc1`
+  (release candidate). Each build that someone installs gets a number of its own, so that it installs over the
+  previous one and the window, Settings and problem reports tell builds apart. They rank below the release:
+  `0.4.0` installs over any of them. A tag `v0.4.0b1` makes a draft GitHub *pre-release*, with the CHANGELOG
+  section `[Unreleased]`; Zenith's update check ignores pre-releases, so testers are told about `0.4.0` only.
+- **The release** is the last good test version's code with the number `0.4.0`, built again (start it once
+  before publishing). Its CHANGELOG section replaces `[Unreleased]`.
+- Raise `__version__` in `src/zenith_papers/__init__.py` and `version` in `[tool.briefcase]` (`pyproject.toml`)
+  together before each build.
+
+Each installer's own rules: the `.deb` gets Debian's spelling of a pre-release (`0.4.0~b1`, which ranks
+below `0.4.0`; `scripts/deb_prerelease.sh`, run by `release.yml`), the `.msi` only the numbers (`0.4.0`: Windows
+lists a beta as 0.4.0, and the release installs over it), the `.dmg` and the Flatpak the version as it is.
+The installers and the workflow artifacts carry the version in their names
+(`zenith-papers-0.4.0b1-macOS.zip` holds `Zenith-0.4.0b1-macOS.dmg`).
+
 ## This guide
 
 The guide is `docs/` ([MkDocs Material](https://squidfunk.github.io/mkdocs-material/)), published to GitHub

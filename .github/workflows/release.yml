@@ -3,7 +3,8 @@
 # Each is installed and started with --selftest (window, pages, libraries) before it is kept.
 #   - run by hand (Actions → Release → Run workflow): installers as workflow artifacts only
 #   - on a tag vX.Y.Z: also a DRAFT GitHub release with the installers and the CHANGELOG section;
-#     check it and press "Publish" on GitHub.
+#     check it and press "Publish" on GitHub. A pre-release (v0.4.0b1: a test version) becomes a GitHub
+#     pre-release, with the CHANGELOG section [Unreleased]; Zenith's update check ignores those.
 name: Release
 
 on:
@@ -48,11 +49,15 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Version
+        id: version
+        run: echo "version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/zenith_papers/__init__.py)" >> "$GITHUB_OUTPUT"
+
       - name: Tag matches the version
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           want="${GITHUB_REF_NAME#v}"
-          have=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/zenith_papers/__init__.py)
+          have="${{ steps.version.outputs.version }}"
           test "$want" = "$have" || { echo "tag $GITHUB_REF_NAME but zenith_papers.__version__ = $have"; exit 1; }
 
       # A .deb is built with the system python3; the others bundle their own Python.
@@ -104,6 +109,10 @@ jobs:
           for f in dist/*.dmg; do mv -v "$f" "${f%.dmg}-macOS.dmg"; done
           for f in dist/*.msi; do mv -v "$f" "${f%.msi}-Windows.msi"; done
           for f in dist/*-x86_64.flatpak; do mv -v "$f" "${f%-x86_64.flatpak}-Linux-x86_64.flatpak"; done
+
+      - name: Pre-release version in Debian's spelling (.deb)
+        if: matrix.deb
+        run: scripts/deb_prerelease.sh dist/*.deb
 
       - name: Install and self-test (.deb)
         if: matrix.deb
@@ -168,7 +177,7 @@ jobs:
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: zenith-papers-${{ matrix.name }}
+          name: zenith-papers-${{ steps.version.outputs.version }}-${{ matrix.name }}
           path: dist/*
 
   release:
@@ -189,9 +198,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ver="${GITHUB_REF_NAME#v}"
-          # this version's section of the CHANGELOG
-          awk -v v="$ver" '/^## \[/ { on = index($0, "[" v "]") > 0; next } on' CHANGELOG.md > notes.md
-          printf '\n---\nInstall: see the [user guide](https://ruggero-valli.github.io/Zenith/install/). ' >> notes.md
+          # this version's section of the CHANGELOG; a pre-release (0.4.0b1, 0.4.0rc2): [Unreleased]
+          section="$ver" title="Zenith $ver" pre=""
+          if [[ "$ver" =~ (a|b|rc|\.dev)[0-9]*$ ]]; then
+            section="Unreleased" title="Zenith $ver (test version)" pre="--prerelease"
+          fi
+          awk -v v="$section" '/^## \[/ { on = index($0, "[" v "]") > 0; next } on' CHANGELOG.md > notes.md
+          if [ -n "$pre" ]; then
+            printf '\n---\nA test version of the next release: please report problems (Settings → Report a problem). ' >> notes.md
+          else
+            printf '\n---\n' >> notes.md
+          fi
+          printf 'Install: see the [user guide](https://ruggero-valli.github.io/Zenith/install/). ' >> notes.md
           printf 'The installers are not signed: the guide explains how to open Zenith the first time.\n' >> notes.md
           ls -l dist
-          gh release create "$GITHUB_REF_NAME" dist/* --draft --title "Zenith $ver" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --draft $pre --title "$title" --notes-file notes.md
