@@ -63,7 +63,9 @@ release `models-2` after `scripts/quantize_models.py` quantized their weights to
 smaller download, for a slightly lower ranking quality). On a Mac with Core ML (setting `embedding.device` =
 `auto`), Zenith uses instead the files as `export_onnx.py` writes them (float16 weights, release `models-1`),
 on the GPU through onnxruntime's Core ML execution provider, and falls back to the CPU with the same files if
-that fails. Each computer downloads only its set, on first use, and checks the files' size and SHA-256
+that fails. On the GPU the texts are padded to a few shapes (`GPU_WIDTHS`, full batches), and each shape has its
+own session with the model's free dimensions fixed: with dynamic shapes Core ML gets the graph in many parts and
+fails on them. Each computer downloads only its set, on first use, and checks the files' size and SHA-256
 (`MODEL_FILES`, `MODEL_FILES_FP16` in `embed.py`). The two sets give different embeddings: they are stored
 under different names (`bge`, `bge-fp16`), and the learned model is retrained after a switch.
 

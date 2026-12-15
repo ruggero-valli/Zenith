@@ -244,16 +244,23 @@ def test_gpu_shapes_and_failure(release, monkeypatch):
     shapes, real = [], enc.session
 
     class Gpu:
+        def __init__(self, shape):
+            self.shape = shape
+
         def run(self, out, feeds):
-            shapes.append(feeds["input_ids"].shape)
+            assert feeds["input_ids"].shape == self.shape          # each shape has its own session
             return real.run(out, feeds)
-    enc.gpu, enc.session = True, Gpu()
+    enc.gpu = True
+    monkeypatch.setattr(enc, "_coreml_session", lambda shape: shapes.append(shape) or Gpu(shape))
     assert np.allclose(enc.encode(texts, batch_size=2), plain, atol=1e-5)
-    assert set(shapes) <= {(2, w) for w in embed.GPU_WIDTHS}
+    assert shapes and set(shapes) <= {(2, w) for w in embed.GPU_WIDTHS}
+    assert len(shapes) == len(set(shapes))                          # made once each
+    enc.encode(texts, batch_size=2)
+    assert len(shapes) == len(set(shapes))
 
     class Broken:
         def run(self, out, feeds):
             raise RuntimeError("Core ML failed")
-    enc.session = Broken()
+    enc.gpu_sessions = {s: Broken() for s in shapes}
     assert np.allclose(enc.encode(texts, batch_size=2), plain, atol=1e-5)
     assert not enc.gpu and "failed" in embed.device()["fallback"]

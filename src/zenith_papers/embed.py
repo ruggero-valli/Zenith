@@ -8,7 +8,8 @@ Models (exported to ONNX by scripts/export_onnx.py, run with onnxruntime; no tor
 Two sets of model files, one per device (configure() chooses):
   int8 — weights quantized to int8 by scripts/quantize_models.py (release models-2): on the CPU.
   fp16 — float16 weights as export_onnx.py writes them (release models-1): on a Mac's GPU, through Core ML
-         (setting embedding.device = "auto"). If Core ML fails, the same files run on the CPU.
+         (setting embedding.device = "auto"), one session per input shape (GPU_WIDTHS) with the shape fixed, so
+         that the whole graph runs in Core ML. If Core ML fails, the same files run on the CPU.
 Each computer downloads only its set, once, into paths.models_dir() (MODEL_FILES: URL, size, SHA-256).
 The embeddings of the two sets differ: they are stored under the set's key ("bge", "bge-fp16"), and those of
 the other set are deleted when the set in use computes its own. New model files of a set come with a database
@@ -63,10 +64,14 @@ MODEL_FILES_FP16 = {
 }
 SET_SUFFIX = {"int8": "", "fp16": "-fp16"}
 # Core ML: the GPU (and the CPU for what it cannot do), in float16; compiled models kept between starts.
-COREML_OPTIONS = {"ModelFormat": "MLProgram", "MLComputeUnits": "CPUAndGPU", "RequireStaticInputShapes": "0",
+COREML_OPTIONS = {"ModelFormat": "MLProgram", "MLComputeUnits": "CPUAndGPU", "RequireStaticInputShapes": "1",
                   "AllowLowPrecisionAccumulationOnGPU": "1"}
-# On the GPU, texts are padded to one of a few lengths: Core ML compiles once per input shape.
+# On the GPU, texts are padded to one of a few lengths, in full batches: each shape has its own session, in
+# which the model's free dimensions (named by scripts/export_onnx.py) are fixed. With dynamic shapes the graph
+# keeps the nodes that compute shapes, which Core ML cannot run: it is cut into many parts (27 for SPECTER2),
+# and Core ML fails on the dynamic inputs ("Unable to compute the prediction", macOS 15).
 GPU_WIDTHS = (32, 64, 128, 256, MAX_TOKENS)
+FREE_DIMS = ("batch", "seq")
 
 _state = {"set": "int8", "gpu": False, "fallback": None}
 _loaded = {}
@@ -199,49 +204,55 @@ class OnnxEncoder:
         self.tok = Tokenizer.from_file(str(folder / "tokenizer.json"))
         self.tok.enable_truncation(MAX_TOKENS)
         self.tok.no_padding()
-        self.gpu = False
-        if gpu:
-            self.session = self._coreml_session()
-        if not self.gpu:
-            self.session = self._cpu_session()
+        self.gpu = gpu and gpu_available()
+        if gpu and not self.gpu:
+            _fall_back(f"{self.name}: Core ML is not available")
+        self.gpu_sessions = {}                   # {(rows, width): Core ML session}, made on first use
+        self.session = None if self.gpu else self._cpu_session()
 
     def _cpu_session(self):
         import onnxruntime as ort
         return ort.InferenceSession(str(self.folder / "model.onnx"), providers=["CPUExecutionProvider"])
 
-    def _coreml_session(self):
-        """A session on Core ML, or None (logged)."""
+    def _coreml_session(self, shape):
+        """A session on Core ML for inputs of this shape (rows, width); RuntimeError if there is none."""
         import onnxruntime as ort
-        cache = paths.models_dir() / "coreml-cache" / self.folder.name
-        options = dict(COREML_OPTIONS, ModelCacheDirectory=str(cache))
+        cache = paths.models_dir() / "coreml-cache" / self.folder.name / "x".join(map(str, shape))
+        so = ort.SessionOptions()
+        for dim, n in zip(FREE_DIMS, shape):
+            so.add_free_dimension_override_by_name(dim, n)
         t0 = time.time()
-        for opts in (options, {}):                  # {}: an onnxruntime that knows none of the options
-            try:
+        errors = []
+        for opts in (dict(COREML_OPTIONS, ModelCacheDirectory=str(cache)), {}):   # {}: an onnxruntime that
+            try:                                                                   # knows none of the options
                 cache.mkdir(parents=True, exist_ok=True)
-                session = ort.InferenceSession(str(self.folder / "model.onnx"),
+                session = ort.InferenceSession(str(self.folder / "model.onnx"), so,
                                                providers=[("CoreMLExecutionProvider", opts), "CPUExecutionProvider"])
             except Exception as e:
                 log.warning("%s: no Core ML session with options %s: %s", self.name, opts, e)
+                errors.append(str(e))
                 continue
             if "CoreMLExecutionProvider" not in session.get_providers():
-                break
-            self.gpu = True
-            log.info("%s: Core ML session ready in %.1f s (onnxruntime %s)", self.name, time.time() - t0,
-                     ort.__version__)
+                raise RuntimeError("Core ML is not among the session's providers")
+            log.info("%s: Core ML session for %dx%d ready in %.1f s (onnxruntime %s)", self.name, *shape,
+                     time.time() - t0, ort.__version__)
             return session
-        _fall_back(f"{self.name}: Core ML is not available")
-        return None
+        raise RuntimeError("no Core ML session: " + "; ".join(errors))
 
     def _run(self, ids, mask):
-        try:
-            return self.session.run(None, {"input_ids": ids, "attention_mask": mask})[0]
-        except Exception:
-            if not self.gpu:
-                raise
-            log.exception("%s on the GPU failed; on the CPU from now on", self.name)
-            _fall_back(f"{self.name}: the GPU failed (see the log)")
-            self.gpu, self.session = False, self._cpu_session()
-            return self.session.run(None, {"input_ids": ids, "attention_mask": mask})[0]
+        feeds = {"input_ids": ids, "attention_mask": mask}
+        if self.gpu:
+            try:
+                if ids.shape not in self.gpu_sessions:
+                    self.gpu_sessions[ids.shape] = self._coreml_session(ids.shape)
+                return self.gpu_sessions[ids.shape].run(None, feeds)[0]
+            except Exception:
+                log.exception("%s on the GPU failed (inputs %dx%d); on the CPU from now on", self.name, *ids.shape)
+                _fall_back(f"{self.name}: the GPU failed (see the log)")
+                self.gpu, self.gpu_sessions = False, {}
+        if self.session is None:
+            self.session = self._cpu_session()
+        return self.session.run(None, feeds)[0]
 
     def encode(self, texts, batch_size=16, query=False):
         if query:
