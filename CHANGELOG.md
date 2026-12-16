@@ -3,7 +3,7 @@
 All notable changes. Versions follow [Semantic Versioning](https://semver.org); while the version is 0.x,
 the data format may still change (the database is migrated automatically, after saving a copy).
 
-## [Unreleased]
+## [0.4.0] — 2026-12-16
 
 ### Added
 - **Problem reports**: every error message has a **Report this problem** link. It opens a report with the
@@ -14,10 +14,6 @@ the data format may still change (the database is migrated automatically, after 
 - **A log on every system**: `zenith.log` in the data folder (on Windows only, before) records the start
   (version and system), failed requests to arXiv and GitHub, failed tasks with their details, and errors in
   the pages. It is kept under 1 MB (then the previous one is kept as `zenith.log.1`).
-- **The language models on a Mac's GPU**: on a Mac, Zenith runs the language models on the graphics processor
-  through Core ML, with their 16-bit models (a download of about 440 MB the first time; the embeddings of the
-  library and lists are computed again once). If the GPU fails, Zenith goes on with the CPU and logs why.
-  Settings → Language models can keep them on the CPU (the 8-bit models).
 - The copies of the database saved before an update or a restore no longer pile up in the data folder: Zenith
   deletes them after 30 days, and the Training data page shows them (number and size) with **Delete copies**.
 - **Is the ranking getting better?** On the Stats page, three charts follow the ranking list by list: the

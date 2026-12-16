@@ -42,16 +42,6 @@
     <label><input type="checkbox" id="specter2"> use SPECTER2 as well</label>
     <span class="hint" id="modelstatus"></span>
   </div>
-  <div id="devicebox" class="hidden">
-    <p class="hint">On this Mac the models can run on the graphics processor (GPU), through Core ML, with models of
-      their own (about 440 MB, downloaded once). If the GPU fails, Zenith goes on with the CPU. Changing this
-      computes the embeddings of your library and lists again (a few minutes, the next time you open a list).</p>
-    <div class="actions">
-      <label><input type="radio" name="device" value="auto"> GPU (automatic)</label>
-      <label><input type="radio" name="device" value="cpu"> CPU only</label>
-      <span class="hint" id="devicestatus"></span>
-    </div>
-  </div>
 
   <h3 class="section">Ranking and learning</h3>
   <p class="hint">The defaults work well; change them if you want to experiment. A change applies from the next
@@ -136,16 +126,6 @@ function renderNumbers() {
   }
 }
 
-/** The device of the language models: only where there is a GPU to choose (a Mac). */
-function renderDevice() {
-  const d = S.device;
-  document.getElementById("devicebox").classList.toggle("hidden", !d.gpu_available);
-  document.querySelector(`input[name=device][value=${S.values.embedding.device}]`).checked = true;
-  const s = document.getElementById("devicestatus");
-  if (d.fallback) s.replaceChildren(errorLine("On the CPU: " + d.fallback));
-  else s.textContent = d.device === "gpu" ? "In use: the GPU" : "In use: the CPU";
-}
-
 async function load() {
   S = await (await fetch("/api/settings")).json();
   picker = categoryPicker(S.values.arxiv.categories);
@@ -156,7 +136,6 @@ async function load() {
   document.getElementById("version").textContent = S.version;
   document.getElementById("datadir").textContent = S.data_dir;
   document.getElementById("modelsdir").textContent = S.models_dir;
-  renderDevice();
   renderNumbers();
 }
 
@@ -173,10 +152,6 @@ document.addEventListener("DOMContentLoaded", () => {
     r.onchange = async () => {
       document.documentElement.dataset.theme = r.value;         // at once; the other pages when next opened
       await save({app: {theme: r.value}}, "themestatus");
-    };
-  for (const r of document.querySelectorAll("input[name=device]"))
-    r.onchange = async () => {
-      if (await save({embedding: {device: r.value}}, "devicestatus")) renderDevice();
     };
   document.getElementById("report").onclick = () => openReport("");
   document.getElementById("showlog").onclick = async () => {

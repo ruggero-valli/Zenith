@@ -64,14 +64,7 @@ def test_report_and_log_endpoints(client, logging_to):
     r = client.post("/api/report", json={"message": "something broke", "page": "/stats"})
     assert r.status_code == 200
     rep = r.json()
-    assert "something broke" in rep["text"] and "language models: the int8 set, on the CPU" in rep["text"]
+    assert "something broke" in rep["text"] and "language models: specter2, bge" in rep["text"]
     assert rep["issues_url"].startswith("https://github.com/") and rep["log"] == str(logging_to)
     client.post("/api/log", json={"message": "TypeError: x is undefined", "page": "/stats"})
     assert "in the page /stats: TypeError: x is undefined" in client.get("/api/log").text
-
-
-def test_device_setting(client):
-    s = client.get("/api/settings").json()
-    assert s["values"]["embedding"]["device"] == "auto" and s["device"]["device"] in ("cpu", "gpu")
-    assert client.put("/api/settings", json={"embedding": {"device": "gpu"}}).status_code == 400
-    assert client.put("/api/settings", json={"embedding": {"device": "cpu"}}).json()["device"]["set"] == "int8"

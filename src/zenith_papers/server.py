@@ -29,7 +29,6 @@ MODEL_FILE = learn.model_path(CFG["data"]["db"])   # test mode has its own model
 async def lifespan(app):
     c = con()
     config.apply(CFG, c)
-    embed.configure(CFG)
     db.delete_copies(CFG["data"]["db"], older_than_days=db.COPY_DAYS)   # the database opened: old copies can go
     db.delete_unrated_lists(c)
     db.compact(c)
@@ -655,13 +654,13 @@ def get_settings():
     c = con()
     return {"values": {s: CFG[s] for s in config.defaults()}, "defaults": config.defaults(),
             "changed": config.user_values(c), "data_dir": CFG["data"]["dir"],
-            "models_dir": str(paths.models_dir()), "version": __version__, "device": embed.device()}
+            "models_dir": str(paths.models_dir()), "version": __version__}
 
 
 @app.put("/api/settings")
 def put_settings(changes: dict[str, dict]):
     c = con()
-    before, model_set = CFG["arxiv"]["categories"], embed.model_set()
+    before = CFG["arxiv"]["categories"]
     try:
         config.save(c, changes)
     except config.SettingsError as e:
@@ -670,8 +669,6 @@ def put_settings(changes: dict[str, dict]):
     if CFG["arxiv"]["categories"] != before:          # the days fetched so far lack the new categories
         c.execute("DELETE FROM fetched_days")
         c.commit()
-    if embed.configure(CFG) != model_set and not jobs.running("models"):
-        start_background_work()                       # the other set's files, and its embeddings
     return get_settings()
 
 
@@ -889,9 +886,7 @@ def log_page_error(e: PageError):
 def problem_report(e: PageError):
     """The text of a problem report (version, system, the error, the end of the log), for the user to
     edit and send: {"title", "text", "issues_url", "log"}."""
-    d = embed.device()
-    models = f"language models: the {d['set']} set, on the {d['device'].upper()}" + (
-        f" ({d['fallback']})" if d["fallback"] else "")
+    models = "language models: " + ", ".join(embed.active_models(CFG))
     rep = logs.report(e.message, e.page, [models] + (["test mode"] if CFG["test_mode"] else []))
     return rep | {"issues_url": logs.ISSUES, "log": str(logs.path() or "")}
 

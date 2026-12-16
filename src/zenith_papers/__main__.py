@@ -97,15 +97,9 @@ def cmd_embed(con, cfg, a):
         if done >= total:
             print(file=sys.stderr)
 
-    d = embed.device()
-    print(f"language models: the {d['set']} set, on the {d['device'].upper()}")
     for name, (n, secs) in embed.embed_missing(con, embed.active_models(cfg), progress=prog).items():
         rate = f" ({n / secs:.1f} papers/s)" if n and secs else ""
         print(f"{name}: embedded {n} papers in {secs:.1f} s{rate}")
-        if n:
-            logs.log.info("embed: %s, %d papers in %.1f s on the %s", name, n, secs, embed.device()["device"])
-    if embed.device()["fallback"]:
-        print(f"the GPU was not used: {embed.device()['fallback']} (see {logs.path()})")
 
 
 def _sandbox(cfg, reset):
@@ -254,9 +248,6 @@ def main(argv=None):
     # here, or a schema migration would run on it even in test mode.
     con = None if a.cmd == "app" else db.connect(paths.db_path())
     cfg = config.load(con)
-    if con is not None:
-        from . import embed
-        embed.configure(cfg)
     {"app": cmd_app, "fetch": cmd_fetch, "import": cmd_import, "embed": cmd_embed,
      "train": cmd_train, "evaluate": cmd_evaluate, "stats": cmd_stats, "export": cmd_export,
      "restore": cmd_restore}[a.cmd](con, cfg, a)
